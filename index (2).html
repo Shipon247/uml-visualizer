@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UML Modeling Visualizer</title>
+<style>
+:root{--navy:#0a1f44;--navy2:#16346b;--soft:#eef2f9;--line:#d5deee;--white:#fff;--text:#14213d}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--soft);color:var(--text);line-height:1.6}
+header{background:linear-gradient(135deg,var(--navy),var(--navy2));color:#fff;text-align:center;padding:36px 16px 30px}
+header h1{font-size:clamp(1.6rem,5vw,2.5rem)}header p{opacity:.85}
+nav{position:sticky;top:0;z-index:5;background:var(--navy);display:flex;justify-content:center;flex-wrap:wrap;gap:8px;padding:10px;border-top:1px solid #ffffff30}
+button{font:inherit;cursor:pointer;border-radius:8px;border:2px solid var(--navy);background:#fff;color:var(--navy);padding:7px 16px;font-weight:600}
+button:hover{background:var(--soft)}button.on{background:var(--navy);color:#fff}
+nav button{border-color:#fff;background:transparent;color:#fff}nav button:hover{background:#ffffff22}nav button.on{background:#fff;color:var(--navy)}
+main{max-width:1000px;margin:auto;padding:20px 14px}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:16px;box-shadow:0 2px 10px #0a1f4412}
+.summary{border-left:6px solid var(--navy)}
+h2,h3{color:var(--navy)}h3{margin-bottom:8px}
+.modes{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+details{background:#fff;border:1px solid var(--line);border-radius:10px;margin-bottom:10px;overflow:hidden}
+summary{cursor:pointer;padding:12px 16px;font-weight:700;background:var(--navy);color:#fff}
+details>div{padding:14px 18px}ul,ol{padding-left:20px}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;margin:8px 0}
+th,td{border:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top}th{background:var(--navy);color:#fff}
+pre,code{font-family:ui-monospace,Consolas,monospace;font-size:.88rem}
+code{background:var(--soft);padding:1px 5px;border-radius:4px}
+pre{background:var(--navy);color:#fff;padding:12px;border-radius:8px;overflow-x:auto;margin:8px 0}
+textarea{width:100%;min-height:230px;border:2px solid var(--line);border-radius:8px;padding:10px;font-family:ui-monospace,Consolas,monospace;font-size:.88rem;color:var(--text);background:#fff}
+textarea:focus{outline:none;border-color:var(--navy)}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.canvas{overflow:auto;border:2px dashed var(--line);border-radius:10px;background:#fff;padding:8px}
+.canvas svg{display:block;margin:auto}
+.bad{color:#a4161a}.good{color:#1b6b3a}
+footer{background:var(--navy);color:#fff;text-align:center;padding:18px;font-size:.9rem}
+</style>
+</head>
+<body>
+<header><p>Software Engineering</p><h1>UML Modeling Visualizer</h1><p>Tutorial · Lab · Cryptanalysis</p></header>
+<nav id="topics"></nav>
+<main>
+<div class="card summary" id="summary"></div>
+<div class="modes" id="modes"></div>
+<section id="view"></section>
+</main>
+<footer>Built for educational purposes. Topics based on the "Software Modeling – UML" lecture slides (material sources include Lethbridge &amp; Laganière, 2005).</footer>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const panel=(t,b,o)=>`<details ${o?'open':''}><summary>${t}</summary><div>${b}</div></details>`;
+const table=(h,r)=>`<div class="scroll"><table><tr>${h.map(x=>`<th>${x}</th>`).join('')}</tr>${r.map(a=>`<tr>${a.map(x=>`<td>${x}</td>`).join('')}</tr>`).join('')}</table></div>`;
+
+/* ---------- SVG helpers ---------- */
+const N='#0a1f44';
+const tw=(s,f=13)=>s.length*f*0.6;
+const T=(x,y,s,a='middle',extra='')=>`<text x="${x}" y="${y}" text-anchor="${a}" ${extra}>${esc(s)}</text>`;
+const L=(x1,y1,x2,y2,e='')=>`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${N}" stroke-width="1.5" ${e}/>`;
+const R=(x,y,w,h,e='fill="#fff"')=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" stroke="${N}" stroke-width="1.5" ${e}/>`;
+const dash='stroke-dasharray="6 4"';
+function head(x1,y1,x2,y2,type){
+ const a=Math.atan2(y2-y1,x2-x1);
+ const p=(d,s)=>`${x2-d*Math.cos(a)+s*Math.sin(a)},${y2-d*Math.sin(a)-s*Math.cos(a)}`;
+ const P=(pts,fill)=>`<polygon points="${pts.join(' ')}" fill="${fill}" stroke="${N}" stroke-width="1.5"/>`;
+ if(type==='open')return `<polyline points="${p(10,5)} ${x2},${y2} ${p(10,-5)}" fill="none" stroke="${N}" stroke-width="1.5"/>`;
+ if(type==='tri')return P([`${x2},${y2}`,p(14,8),p(14,-8)],'#fff');
+ if(type==='solid')return P([`${x2},${y2}`,p(10,5),p(10,-5)],N);
+ return P([`${x2},${y2}`,p(9,6),p(18,0),p(9,-6)],type==='filled'?N:'#fff');
+}
+const svg=(w,h,b)=>`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" font-family="sans-serif" font-size="13" fill="${N}"><rect width="100%" height="100%" fill="#fff"/>${b}</svg>`;
+const lines=src=>src.split('\n').map((t,i)=>({t:t.trim(),n:i+1})).filter(l=>l.t&&!l.t.startsWith('#'));
+
+/* ---------- Use case ---------- */
+function useCase(src){
+ const actors=[],cases=[],links=[],rel=[],err=[];let sys='System';
+ const add=(a,v)=>{if(!a.includes(v))a.push(v)};
+ for(const{t,n}of lines(src)){let m;
+  if(m=t.match(/^system\s*:\s*(.+)$/i))sys=m[1];
+  else if(m=t.match(/^(.+?)\s+(include|extend)s?\s+(.+)$/i)){add(cases,m[1]);add(cases,m[3]);rel.push([m[1],m[2].toLowerCase(),m[3]])}
+  else if(m=t.match(/^([^:]+?)\s*:\s*(.+)$/)){add(actors,m[1]);for(const c of m[2].split(',').map(s=>s.trim()).filter(Boolean)){add(cases,c);links.push([m[1],c])}}
+  else err.push(`Line ${n} not understood: ${t}`);
+ }
+ const main=cases.filter(c=>links.some(l=>l[1]===c)),side=cases.filter(c=>!main.includes(c));
+ const ew=Math.max(150,...cases.map(c=>tw(c)+36)),gap=140,pos={};
+ const sx=150,sw=40+ew+(side.length?gap+ew:0);
+ const H=Math.max(main.length*80,side.length*80,actors.length*110,100)+90;
+ const place=(list,cx)=>list.forEach((c,i)=>pos[c]={x:cx,y:50+(H-70)*(i+.5)/list.length});
+ place(main,sx+20+ew/2);
+ const rank=c=>{const v=rel.map(r=>r[0]===c?pos[r[2]]:r[2]===c?pos[r[0]]:null).filter(Boolean).map(p=>p.y);return v.length?v.reduce((s,y)=>s+y,0)/v.length:1e9};
+ side.sort((a,b)=>rank(a)-rank(b));place(side,sx+20+ew*1.5+gap);
+ // actors follow the order of their use cases
+ const avg=a=>{const v=links.filter(l=>l[0]===a).map(l=>pos[l[1]].y);return v.reduce((s,y)=>s+y,0)/v.length};
+ actors.sort((a,b)=>avg(a)-avg(b));
+ let b=R(sx,12,sw,H-24,'fill="#f5f7fc" rx="6"')+T(sx+sw/2,34,sys,'middle','font-weight="bold" font-size="15"');
+ const ay={};actors.forEach((a,i)=>ay[a]=40+(H-60)*(i+.5)/actors.length);
+ for(const[a,c]of links)b+=L(90,ay[a],pos[c].x-ew/2,pos[c].y);
+ for(const[f,k,t]of rel){const p=pos[f],q=pos[t],dx=q.x-p.x,dy=q.y-p.y;
+  const edge=(o,s)=>{const r=1/Math.hypot(dx/(ew/2),dy/24);return[o.x+s*dx*r,o.y+s*dy*r]};
+  if(!dx&&!dy)continue;const[x1,y1]=edge(p,1),[x2,y2]=edge(q,-1);
+  b+=L(x1,y1,x2,y2,dash)+head(x1,y1,x2,y2,'open')+T((x1+x2)/2,(y1+y2)/2-6,`«${k}»`,'middle','font-size="12" paint-order="stroke" stroke="#fff" stroke-width="4"');}
+ for(const c of cases)b+=`<ellipse cx="${pos[c].x}" cy="${pos[c].y}" rx="${ew/2}" ry="24" fill="#fff" stroke="${N}" stroke-width="1.5"/>`+T(pos[c].x,pos[c].y+4,c);
+ for(const a of actors){const y=ay[a],x=70;b+=`<circle cx="${x}" cy="${y-24}" r="9" fill="#fff" stroke="${N}" stroke-width="1.5"/>`+L(x,y-15,x,y+8)+L(x-18,y-6,x+18,y-6)+L(x,y+8,x-13,y+26)+L(x,y+8,x+13,y+26)+T(x,y+42,a);}
+ const log=[`Actors (${actors.length}): ${actors.join(', ')||'none'}`,`Use cases (${cases.length}): ${cases.join(', ')||'none'}`,`Relationships: ${links.length} associations, ${rel.length} include/extend`];
+ const warn=[...err];
+ if(!actors.length)warn.push('No actor found. Every system needs someone who starts a use case.');
+ for(const c of side)if(!rel.some(r=>(r[0]===c&&r[1]==='extend')||(r[2]===c&&r[1]==='include')))warn.push(`"${c}" has no actor and is not included by or extending another use case.`);
+ return{svg:svg(Math.max(sx+sw+20,320),H,b),log,warn};
+}
+
+/* ---------- Class ---------- */
+function classDiag(src){
+ const C={},rel=[],err=[];
+ const get=n=>C[n]||(C[n]={name:n,at:[],op:[],lv:0,iface:false});
+ const split=s=>(s||'').split(';').map(x=>x.trim()).filter(Boolean);
+ for(const{t,n}of lines(src)){let m;
+  if(m=t.match(/^(class|interface)\s+(\w+)\s*(?:\|([^|]*))?(?:\|(.*))?$/i)){const c=get(m[2]);c.iface=m[1].toLowerCase()==='interface';c.at=split(m[3]);c.op=split(m[4])}
+  else if(m=t.match(/^(\w+)\s+(?:"([^"]*)"\s+)?(association|aggregation|composition|extends|implements)\s+(?:"([^"]*)"\s+)?(\w+)$/i)){get(m[1]);get(m[5]);rel.push({a:m[1],am:m[2],k:m[3].toLowerCase(),bm:m[4],b:m[5]})}
+  else err.push(`Line ${n} not understood: ${t}`);
+ }
+ const all=Object.values(C);
+ for(let i=0;i<all.length;i++)for(const r of rel){if(r.a===r.b||(r.k==='association'&&rel.some(q=>q.k!=='association'&&(q.a===r.b||q.b===r.b))))continue;
+  const[up,down]=(r.k==='extends'||r.k==='implements')?[C[r.b],C[r.a]]:[C[r.a],C[r.b]];
+  if(down.lv<=up.lv&&up.lv+1<all.length)down.lv=up.lv+1;}
+ for(const c of all){c.w=Math.max(130,...[c.name,...c.at,...c.op].map(s=>tw(s)+24),c.iface?140:0);c.th=c.iface?44:30;c.h=c.th+Math.max(1,c.at.length)*18+8+Math.max(1,c.op.length)*18+8;}
+ const rows=[];for(const c of all)(rows[c.lv]=rows[c.lv]||[]).push(c);
+ const R2=rows.filter(Boolean),rw=r=>r.reduce((s,c)=>s+c.w,0)+(r.length-1)*80;
+ const W=Math.max(300,...R2.map(rw))+100;let y=25;
+ for(const r of R2){let x=(W-rw(r))/2;for(const c of r){c.x=x;c.y=y;x+=c.w+80}y+=Math.max(...r.map(c=>c.h))+95}
+ let b='',front='';
+ const clip=(c,o)=>{const cx=c.x+c.w/2,cy=c.y+c.h/2,dx=o.x+o.w/2-cx,dy=o.y+o.h/2-cy,k=Math.min(c.w/2/(Math.abs(dx)||1e-6),c.h/2/(Math.abs(dy)||1e-6));return[cx+dx*k,cy+dy*k]};
+ for(const r of rel){const p=C[r.a],q=C[r.b];
+  if(p===q){const x=p.x+p.w,yy=p.y+12;b+=`<path d="M${x} ${yy}h34v40h-34" fill="none" stroke="${N}" stroke-width="1.5"/>`;front+=T(x+40,yy+24,r.bm||r.am||'','start');continue}
+  const[x1,y1]=clip(p,q),[x2,y2]=clip(q,p);
+  b+=L(x1,y1,x2,y2,r.k==='implements'?dash:'');
+  if(r.k==='extends'||r.k==='implements')front+=head(x1,y1,x2,y2,'tri');
+  if(r.k==='aggregation'||r.k==='composition')front+=head(x2,y2,x1,y1,r.k==='composition'?'filled':'hollow');
+  const lab=(t,s)=>{if(t)front+=T(x1+(x2-x1)*s+12,y1+(y2-y1)*s+4,t,'start','font-weight="bold" paint-order="stroke" stroke="#fff" stroke-width="4"')};
+  lab(r.am,.22);lab(r.bm,.78);}
+ for(const c of all){b+=R(c.x,c.y,c.w,c.h)+R(c.x,c.y,c.w,c.th,`fill="${N}"`);
+  const mid=c.x+c.w/2;if(c.iface)b+=T(mid,c.y+17,'«interface»','middle','fill="#fff" font-size="11"');
+  b+=T(mid,c.y+c.th-10,c.name,'middle','fill="#fff" font-weight="bold"');
+  c.at.forEach((s,i)=>b+=T(c.x+10,c.y+c.th+18+i*18,s,'start'));
+  const ly=c.y+c.th+Math.max(1,c.at.length)*18+8;b+=L(c.x,ly,c.x+c.w,ly);
+  c.op.forEach((s,i)=>b+=T(c.x+10,ly+18+i*18,s,'start'));}
+ const log=[`Classes/interfaces (${all.length}): ${all.map(c=>c.name).join(', ')}`,...rel.map(r=>`${r.a} → ${r.k} → ${r.b}`)];
+ const warn=[...err];
+ for(const c of all){if(!rel.some(r=>r.a===c.name||r.b===c.name))warn.push(`${c.name} is not connected to any other class.`);
+  if(c.at.some(a=>a.startsWith('+')))warn.push(`${c.name} has a public (+) attribute. Encapsulation prefers private (-).`);}
+ return{svg:svg(W+60,Math.max(120,y-60),b+front),log,warn};
+}
+
+/* ---------- Sequence ---------- */
+function sequence(src){
+ const P=[],ev=[],err=[],stack=[];
+ const add=v=>{if(!P.includes(v))P.push(v);return v};
+ for(const{t,n}of lines(src)){let m;
+  if(m=t.match(/^(.+?)\s*(-->|->)\s*(.+?)\s*:\s*(.+)$/))ev.push({type:'msg',a:add(m[1]),b:add(m[3]),ret:m[2]==='-->',text:m[4]});
+  else if(m=t.match(/^(alt|opt|loop)\b\s*(.*)$/i)){const k=m[1].toLowerCase();stack.push(k);ev.push({type:'open',k,text:m[2]})}
+  else if((m=t.match(/^else\b\s*(.*)$/i))&&stack[stack.length-1]==='alt')ev.push({type:'else',text:m[1]});
+  else if(/^end$/i.test(t)&&stack.length){stack.pop();ev.push({type:'end'})}
+  else err.push(`Line ${n} not understood: ${t}`);
+ }
+ const warn=[...err];
+ while(stack.length){warn.push(`"${stack.pop()}" block is missing "end".`);ev.push({type:'end'})}
+ const gap=Math.max(170,...ev.filter(e=>e.type==='msg').map(e=>tw(e.text)+60),...P.map(p=>tw(p)+50));
+ const X=p=>90+P.indexOf(p)*gap,W=180+Math.max(0,P.length-1)*gap;
+ let y=75,fr='',b='',num=0;const open=[],log=[];
+ for(const e of ev){
+  if(e.type==='msg'){num++;y+=22;const x1=X(e.a),d=e.ret?dash:'';
+   if(e.a===e.b){b+=`<path d="M${x1} ${y-8}h40v22h-40" fill="none" stroke="${N}" stroke-width="1.5" ${d}/>`+head(x1+40,y+14,x1,y+14,'solid')+T(x1+48,y+7,e.text,'start');y+=24}
+   else{const x2=X(e.b);b+=L(x1,y,x2,y,d)+head(x1,y,x2,y,e.ret?'open':'solid')+T((x1+x2)/2,y-7,e.text,'middle','paint-order="stroke" stroke="#fff" stroke-width="4"');y+=18}
+   log.push(`${num}. ${e.a} ${e.ret?'returns to':'calls'} ${e.b}: ${e.text}`);}
+  else if(e.type==='open'){y+=14;open.push({k:e.k,y,d:open.length,text:e.text});y+=30}
+  else if(e.type==='else'){const f=open[open.length-1],i=16+f.d*10;y+=8;b+=L(i,y,W-i,y,dash)+T(i+8,y+18,`[${e.text||'else'}]`,'start','paint-order="stroke" stroke="#fff" stroke-width="4"');y+=26}
+  else{const f=open.pop(),i=16+f.d*10;y+=12;fr+=R(i,f.y,W-2*i,y-f.y,'fill="none"')+R(i,f.y,48,20,`fill="${N}"`)+T(i+24,f.y+14,f.k,'middle','fill="#fff" font-weight="bold"')+T(i+56,f.y+15,f.text?`[${f.text}]`:'','start','paint-order="stroke" stroke="#fff" stroke-width="4"')}
+ }
+ const H=y+45;let base='';
+ for(const p of P){const x=X(p),w=Math.max(110,tw(p)+24);base+=L(x,50,x,H-15,dash)+R(x-w/2,14,w,36,`fill="${N}"`)+T(x,37,p,'middle','fill="#fff" font-weight="bold"')}
+ if(!num)warn.push('No messages found.');
+ return{svg:svg(Math.max(W,300),H,base+fr+b),log:[`Lifelines: ${P.join(', ')}`,...log],warn};
+}
+
+/* ---------- Content ---------- */
+const topics=[
+{id:'uc',name:'Use Case Diagram',draw:useCase,
+info:'<h2>Use Case Diagram</h2><p><b>Type:</b> Behavioural / requirements model<br><b>Answers:</b> Who uses the system, and what can they do with it?<br><b>Common weakness:</b> it does not show the order of steps. Write a use case description for that.</p>',
+tut:panel('1. Basic elements',table(['Element','Symbol','Meaning'],[['Actor','Stick figure','A user or external system that interacts with the system'],['Use case','Ellipse','A task the system performs for an actor'],['System boundary','Rectangle','What is inside the system'],['Association','Solid line','The actor takes part in the use case']]),1)
++panel('2. Include, Extend and Generalization',table(['Relationship','When to use','Arrow direction'],[['«include»','A part of the flow that is complex or reused by several use cases','Base → included'],['«extend»','A complex or reusable branch (optional or exceptional flow)','Extension → base'],['Generalization','A specialised actor or use case refines a general one','Child → parent (hollow triangle)']])+'<p>Example from the slides: <i>Open file by browsing</i> includes <i>Browse for file</i>. <i>Attempt to open file that does not exist</i> extends <i>Open file by typing name</i>.</p>')
++panel('3. Writing a use case description','<p>Write these fields for each use case:</p><ol><li>Name and ID</li><li>Actors</li><li>Related use cases</li><li>Preconditions</li><li>Basic flow (numbered steps)</li><li>Alternative flows (branches, loops)</li><li>Postconditions</li></ol><pre>Use case: Open file        ID: UC1\nActor: Ordinary User\nPre: The application is up and running\n1. User chooses "Open"\n2. File open dialog appears\n3. User specifies a file name\n4. User confirms the selection\n5. Dialog disappears\nPost: File contents are available</pre>'),
+help:'<code>System: Name</code> · <code>Actor: Use case, Use case</code> · <code>A include B</code> · <code>A extend B</code>',
+presets:{'Library':'System: Library System\nMember: Search Book, Borrow Book, Return Book\nLibrarian: Add Book, Return Book\nBorrow Book include Verify Member\nPay Fine extend Return Book','File open':'System: Editor\nUser: Open by Typing Name, Open by Browsing\nOpen by Browsing include Browse for File\nFile Not Found extend Open by Typing Name'},
+how:[['Find the actors','A <b>Member</b> and a <b>Librarian</b> interact with the library system.'],['List their goals','Members search, borrow and return books. Librarians add books and process returns.'],['Factor out shared steps','Borrowing always requires <b>Verify Member</b>, so Borrow Book «include» Verify Member.'],['Add optional behaviour','A fine is paid only if the book is late, so Pay Fine «extend» Return Book.'],['Use it in the project','Each use case becomes a feature to build and a test scenario. Example test: return a late book and check that a fine is charged.']]},
+{id:'cd',name:'Class Diagram',draw:classDiag,
+info:'<h2>Class Diagram</h2><p><b>Type:</b> Structural model<br><b>Answers:</b> Which classes exist, what do they hold, and how are they related?<br><b>Common weakness:</b> it does not show how objects collaborate at run time.</p>',
+tut:panel('1. Anatomy of a class','<p>A class box has three parts: name, attributes and operations.</p><pre>operationName(parameterName: Type): ReturnType</pre><p>Visibility: <code>+</code> public, <code>-</code> private, <code>#</code> protected.</p>',1)
++panel('2. Association and multiplicity','<p>An association shows that objects of two classes are related. Symbols at each end give the multiplicity.</p>'+table(['Symbol','Meaning'],[['1','Exactly one'],['0..1','Zero or one'],['*','Zero or more'],['1..*','One or more']])+'<p>Associations can be labelled with a name and roles, can be reflexive (a class linked to itself), and are bi-directional unless an arrow limits them.</p>')
++panel('3. Aggregation vs Composition','<p><b>Aggregation</b> (hollow diamond): a part-whole relation where parts may be shared.</p><pre>Address a = new Address();\nOrder o1 = new Order(a);\nOrder o2 = new Order(a);   // shared part</pre><p><b>Composition</b> (filled diamond): strong ownership. Parts are not shared, the whole creates them and does not hand out references.</p><pre>class Building {\n  private Room livingRoom;\n  public Building() { livingRoom = new Room(); }\n}</pre>')
++panel('4. Generalization and Interfaces','<ul><li><b>Generalization</b> (solid line, hollow triangle): subclasses specialise a superclass. Implemented with inheritance.</li><li><b>Interface</b> (dashed line, hollow triangle): a contract for part of the visible behaviour. An ATM and an Employee can both play the role of cashier.</li></ul>'),
+help:'<code>class Name | attr; attr | op(); op()</code> · <code>interface Name || op()</code> · <code>A "1" association "*" B</code> · also <code>aggregation</code>, <code>composition</code> (A is the whole), <code>Child extends Parent</code>, <code>A implements I</code>',
+presets:{'Library':'class Library | -name: String | +addBook(b: Book)\nclass Book | -isbn: String; -title: String | +isAvailable(): boolean\nclass Member | -id: int; -name: String | +borrow(b: Book)\nclass Loan | -dueDate: Date | +calculateFine(): double\nLibrary "1" aggregation "*" Book\nLibrary "1" association "*" Member\nMember "1" composition "*" Loan\nLoan "*" association "1" Book','Cashier':'interface Cashier || +withdraw(amount: int)\nclass ATM | -location: String | +withdraw(amount: int)\nclass Employee | -name: String | +withdraw(amount: int)\nATM implements Cashier\nEmployee implements Cashier'},
+how:[['Pick the nouns','From the requirements we get <b>Library, Book, Member, Loan</b>.'],['Give each class its data and behaviour','Book keeps isbn and title. Loan keeps dueDate and calculates the fine.'],['Connect them','A Library aggregates Books (a book can move to another library).'],['Decide ownership','A Member owns Loan records: composition. In this design a loan cannot exist without its member.'],['Turn it into code','<pre>class Loan {\n  private LocalDate dueDate;\n  private Book book;\n  double calculateFine() {\n    long late = ChronoUnit.DAYS.between(dueDate, LocalDate.now());\n    return Math.max(0, late) * 5.0;\n  }\n}</pre>']]},
+{id:'sd',name:'Sequence Diagram',draw:sequence,
+info:'<h2>Sequence Diagram</h2><p><b>Type:</b> Behavioural / interaction model<br><b>Answers:</b> How do objects collaborate, in time order, to realise a use case?<br><b>Common weakness:</b> becomes hard to read when one diagram covers too many scenarios.</p>',
+tut:panel('1. Basic elements',table(['Element','Symbol','Meaning'],[['Lifeline','Box with dashed line','An object taking part; time flows downward'],['Execution','Thin rectangle on a lifeline','A method that is running'],['Call message','Solid line, filled arrow','One object invokes an operation on another'],['Return message','Dashed line, open arrow','Result going back']])+'<p>The Lab below draws lifelines and messages; execution rectangles are omitted for simplicity.</p>',1)
++panel('2. Alternative, optional and iterative frames',table(['Frame','Meaning'],[['alt','Choose between alternative flows (if / else)'],['opt','Runs only if the condition is true (if)'],['loop','Repeats while the condition holds (for / while)']]))
++panel('3. Check it against the class diagram','<p>Every message received by an object should be an operation of its class, and the sender needs a way to reach the receiver. If not, one of the two diagrams is wrong.</p>'),
+help:'<code>A -> B: message</code> · <code>B --> A: reply</code> · <code>alt condition</code> / <code>else condition</code> / <code>opt condition</code> / <code>loop condition</code> ... <code>end</code>',
+presets:{'Borrow book':'Member -> LibraryUI: borrow(isbn)\nLibraryUI -> Book: isAvailable()\nBook --> LibraryUI: status\nalt available\nLibraryUI -> Loan: create(member, book)\nLoan --> LibraryUI: dueDate\nLibraryUI --> Member: show due date\nelse not available\nLibraryUI --> Member: show "unavailable"\nend','Search loop':'User -> Catalog: search(keyword)\nloop for each book\nCatalog -> Book: matches(keyword)\nBook --> Catalog: true or false\nend\nCatalog --> User: results'},
+how:[['Choose one use case','We model <b>Borrow Book</b> from the use case diagram.'],['Pick the participants','Member, LibraryUI, Book and Loan.'],['Send messages in order','The UI first asks the Book whether it is available.'],['Branch with alt','If available, a Loan is created and the due date is shown. Otherwise the member sees "unavailable".'],['Turn it into code','<pre>if (book.isAvailable()) {\n  Loan loan = new Loan(member, book);\n  ui.show(loan.getDueDate());\n} else {\n  ui.show("unavailable");\n}</pre>']]}
+];
+
+/* ---------- UI ---------- */
+let cur=0,mode='Tutorial',step=0;const draft={};
+const buttons=(el,names,active,fn)=>{el.innerHTML='';names.forEach((n,i)=>{const b=document.createElement('button');b.textContent=n;if(i===active)b.className='on';b.onclick=()=>fn(i,n);el.appendChild(b)})};
+const modes=['Tutorial','Lab','Cryptanalysis'];
+function render(){
+ const t=topics[cur],v=$('view');
+ buttons($('topics'),topics.map(x=>x.name),cur,i=>{cur=i;step=0;render()});
+ buttons($('modes'),['📘 Tutorial','🧪 Lab','🔍 Cryptanalysis'],modes.indexOf(mode),i=>{mode=modes[i];step=0;render()});
+ $('summary').innerHTML=t.info;
+ if(mode==='Tutorial')v.innerHTML=t.tut;
+ else if(mode==='Lab')lab(t,v);
+ else analysis(t,v);
+}
+function lab(t,v){
+ v.innerHTML=`<div class="card"><h3>Write your model</h3><p>${t.help}</p><div class="row" id="presets"></div><textarea id="src" spellcheck="false" aria-label="Diagram source"></textarea><div class="row"><button class="on" id="go">Draw diagram</button><button id="dl">Copy SVG code</button></div></div><div class="card"><h3>Diagram</h3><div class="canvas" id="out"></div></div><div class="card"><h3>Step-by-step log</h3><div id="log"></div></div>`;
+ const src=$('src');src.value=draft[t.id]??Object.values(t.presets)[0];
+ const run=()=>{draft[t.id]=src.value;const r=t.draw(src.value);$('out').innerHTML=r.svg;
+  $('log').innerHTML=`<ul>${r.log.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`+(r.warn.length?`<ul class="bad">${r.warn.map(x=>`<li>⚠ ${esc(x)}</li>`).join('')}</ul>`:'<p class="good">✔ No problems found by the checker.</p>')};
+ for(const[n,s]of Object.entries(t.presets)){const b=document.createElement('button');b.textContent='Example: '+n;b.onclick=()=>{src.value=s;run()};$('presets').appendChild(b)}
+ $('go').onclick=run;src.oninput=run;
+ $('dl').onclick=e=>{const btn=e.target,fail=()=>btn.textContent='Copy failed';try{navigator.clipboard.writeText($('out').innerHTML).then(()=>btn.textContent='Copied ✔',fail)}catch(x){fail()}};
+ run();
+}
+function analysis(t,v){
+ const src=Object.values(t.presets)[0],s=t.how[step];
+ v.innerHTML=`<div class="card"><h3>Project: Library Management System</h3><p>See how the ${t.name.toLowerCase()} works inside a real project, one step at a time.</p></div><div class="card"><h3>Step ${step+1} of ${t.how.length}: ${s[0]}</h3><div>${s[1]}</div><div class="row"><button id="prev">← Previous</button><button id="next" class="on">Next →</button></div></div><div class="card"><h3>Project diagram</h3><div class="canvas">${t.draw(src).svg}</div></div><div class="card"><h3>Analyse your own model</h3><p>Paste a model written in the Lab format. The checker reports problems it can detect.</p><textarea id="an" spellcheck="false" aria-label="Model to analyse"></textarea><div class="row"><button class="on" id="check">Analyse</button></div><div id="res"></div></div>`;
+ $('prev').disabled=!step;$('next').disabled=step===t.how.length-1;
+ $('prev').onclick=()=>{step--;analysis(t,v)};$('next').onclick=()=>{step++;analysis(t,v)};
+ $('an').value=draft[t.id]??src;
+ $('check').onclick=()=>{const r=t.draw($('an').value);$('res').innerHTML=(r.warn.length?`<ul class="bad">${r.warn.map(x=>`<li>⚠ ${esc(x)}</li>`).join('')}</ul>`:'<p class="good">✔ No problems found by the checker.</p>')+`<ul>${r.log.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`};
+}
+render();
+</script>
+</body>
+</html>
